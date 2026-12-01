@@ -9,6 +9,7 @@ on:
         default: 'gemini-3.5-flash'
         type: string
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - '.github/workflows/gemini-generate-text.yml'
       - '.github/workflows/test-copilot-generate-text.yml'
@@ -34,7 +35,7 @@ jobs:
   # effectiveInput is empty → falls back to promptText in sendAndWait.
   gen-prompt-only:
     name: '[1] Generate — prompt only'
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository) }}
     uses: ./.github/workflows/gemini-generate-text.yml
     with:
       prompt_text: 'You are a math assistant. What is 1 + 1? Return only the final numeric answer, with no explanation.'

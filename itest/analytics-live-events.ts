@@ -10,11 +10,11 @@ import type { Pool } from 'pg';
 import { PostgresEventStore } from '../src/analytics/PostgresEventStore.ts';
 import { webhookServer } from '../src/analytics/webhooks.ts';
 import type { ProjectV2Repository } from '../src/github/ProjectV2Repository.ts';
-import { analyticsSandbox } from './analytics-sandbox.ts';
+import type { analyticsSandbox } from './analytics-sandbox.ts';
 import { cleanupAttempts, saveFixtureJournal } from './analytics-fixture-state.ts';
 
 const journal = '.local/analytics-live-fixtures.json';
-type Sandbox = Awaited<ReturnType<typeof analyticsSandbox>>;
+type Sandbox = ReturnType<typeof analyticsSandbox>;
 interface Issue {
 
   id: string;
@@ -262,8 +262,12 @@ export async function verifyLiveEvents(pool: Pool, github: Octokit, projects: Pr
     async function cleared(label: string, fieldId: string, fieldName: string): Promise<void> {
       await mutation(label, 'projects_v2_item', 'edited', () => clearField(fieldId), row => row.content_id === parent.id && row.data.field?.field_node_id === fieldId &&
         (!Object.hasOwn(row.data.field, 'to') || row.data.field.to === null));
-      const current = await github.graphql<{ node: { fieldValueByName: unknown } }>(        'query($id:ID!,$name:String!) { node(id:$id) { ... on ProjectV2Item { fieldValueByName(name:$name) { ... on ProjectV2ItemFieldNumberValue { number } ... on ProjectV2ItemFieldSingleSelectValue { name } ... on ProjectV2ItemFieldIterationValue { iterationId } } } } }', { id: itemId, name: fieldName });
-      assert.equal(current.node.fieldValueByName, null, 'GitHub must confirm the field was cleared even when its webhook omits endpoints');
+      await waitFor(async () => {
+        const current = await github.graphql<{ node: { fieldValueByName: unknown } }>(
+          'query($id:ID!,$name:String!) { node(id:$id) { ... on ProjectV2Item { fieldValueByName(name:$name) { __typename } } } }',
+          { id: itemId, name: fieldName });
+        return current.node.fieldValueByName === null ? true : undefined;
+      });
     }
     await cleared('estimate_cleared', estimate.id!, estimate.name!);
     for (const [label, metadata] of [['status', status], ['focus_contract', priority]] as const) {
