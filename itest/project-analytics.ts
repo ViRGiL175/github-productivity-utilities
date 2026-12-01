@@ -157,6 +157,8 @@ async function collect(): Promise<void> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const result = spawnSync(process.execPath, ['dist/analytics/main.js', '--once'], { env, encoding: 'utf8', timeout: 180_000 });
     if (result.status === 0) {
+      const completed = result.stdout.split('\n').some(line => line.startsWith('{') && JSON.parse(line).event === 'sync_complete');
+      assert.ok(completed, 'Collector exited without committing a full snapshot');
       console.log('Collector completed a full GitHub snapshot');
       return;
     }
@@ -321,6 +323,29 @@ async function scenario(): Promise<void> {
   fixture.itemId = await projects.addIssueToProject(fixture.projectId, fixture.issueNodeId);
   await save(fixture);
   const itemId = fixture.itemId;
+  // A successful mutation can precede its visibility in the project items connection.
+  // The field-only project copy contains only this issue during the snapshot checks.
+  async function waitForSource(expected: { statusId: string; iterationId: string } | null): Promise<void> {
+    const deadline = Date.now() + 60_000;
+    do {
+      const { node } = await github.graphql<{ node: { items: { totalCount: number; nodes: Array<{
+        id: string; fieldValues: { nodes: Array<{ optionId?: string; iterationId?: string }> };
+      }> } } }>(`query($id: ID!) { node(id: $id) { ... on ProjectV2 {
+        items(first: 1) { totalCount nodes { id fieldValues(first: 20) { nodes {
+          ... on ProjectV2ItemFieldSingleSelectValue { optionId }
+          ... on ProjectV2ItemFieldIterationValue { iterationId }
+        } } } }
+      } } }`, { id: fixture.projectId });
+      const item = node.items.nodes[0];
+      if (expected === null) {
+        if (node.items.totalCount === 0 && !item) return;
+      } else if (node.items.totalCount === 1 && item?.id === itemId &&
+        item.fieldValues.nodes.some(field => field.optionId === expected.statusId) &&
+        item.fieldValues.nodes.some(field => field.iterationId === expected.iterationId)) return;
+      await delay(1000);
+    } while (Date.now() < deadline);
+    throw new Error(`GitHub did not expose the expected fixture state during ${phase}`);
+  }
   const pool = new pg.Pool({
 
     host: process.env.PGHOST, port: Number(process.env.PGPORT), database: 'project_analytics', user: 'analytics_writer',
@@ -341,6 +366,7 @@ async function scenario(): Promise<void> {
     await projects.setSingleSelect(fixture.projectId, itemId, status.statusFieldId, firstStatus[1]);
     await projects.setIteration(fixture.projectId, itemId, iterations.iterationFieldId, firstIteration.id);
     phase = 'initial_import';
+    await waitForSource({ statusId: firstStatus[1], iterationId: firstIteration.id });
     await collect();
     await assertCurrent(firstStatus[1], firstIteration, 1);
     phase = 'repeat_import';
@@ -351,6 +377,7 @@ async function scenario(): Promise<void> {
     phase = 'changed_import';
     await projects.setSingleSelect(fixture.projectId, itemId, status.statusFieldId, nextStatus[1]);
     await projects.setIteration(fixture.projectId, itemId, iterations.iterationFieldId, nextIteration.id);
+    await waitForSource({ statusId: nextStatus[1], iterationId: nextIteration.id });
     await collect();
     await assertCurrent(nextStatus[1], nextIteration, 2);
     const history = await pool.query(`SELECT snapshot->'fields' AS fields FROM analytics.item_history
@@ -362,6 +389,7 @@ async function scenario(): Promise<void> {
     await projects.deleteProjectItem(fixture.projectId, itemId);
     fixture.removed = true;
     await save(fixture);
+    await waitForSource(null);
     await collect();
     const missing = await pool.query(`SELECT present, missing_since IS NOT NULL AS marked FROM analytics.items WHERE item_id=$1`, [itemId]);
     assert.deepEqual(missing.rows, [{ present: false, marked: true }]);
