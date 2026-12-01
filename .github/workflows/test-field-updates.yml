@@ -13,6 +13,7 @@ on:
     branches: [gff-pr-field-updates]
     paths: ['src/**', 'itest/field-updates.ts', 'itest/runtime.ts', '.github/workflows/test-field-updates.yml', '.github/workflows/sandbox-auth-modes.yml', 'package*.json']
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'scripts/prepare-field-parser.mjs'
       - 'src/automations/field-updates/**'

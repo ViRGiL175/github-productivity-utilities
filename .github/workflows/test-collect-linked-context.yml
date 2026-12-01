@@ -12,6 +12,7 @@ on:
           - pat
           - app
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'package*.json'
       - 'src/automations/collect-linked-context/**'
@@ -38,7 +39,7 @@ jobs:
   # ─── Case 1: text without links → empty output ──────────────────────────────
   collect-empty:
     name: '[1] Collect — text without links'
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository) }}
     uses: ./.github/workflows/collect-linked-context.yml
     with:
       text: 'No links here, just plain text.'
@@ -66,7 +67,7 @@ jobs:
   # PR #84 exists in this repo (current open PR).
   collect-short-ref:
     name: '[2] Collect — short #84 ref'
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository) }}
     uses: ./.github/workflows/collect-linked-context.yml
     with:
       text: 'Фикс для #84 в этом репо.'
@@ -101,7 +102,7 @@ jobs:
   # github.com and redirect.github.com links to same PR must produce one item.
   collect-dedup:
     name: '[3] Collect — deduplication of github.com + redirect.github.com'
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository) }}
     uses: ./.github/workflows/collect-linked-context.yml
     with:
       text: |
@@ -139,7 +140,7 @@ jobs:
   # ─── Case 4: Dependabot-style release URL ─────────────────────────────────
   collect-release:
     name: '[4] Collect — GitHub release URL'
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository) }}
     uses: ./.github/workflows/collect-linked-context.yml
     with:
       text: |
@@ -176,7 +177,7 @@ jobs:
   # It's closed and locked — will never be deleted from this flagship Microsoft repo.
   collect-stable-issue:
     name: '[5] Collect — stable Issue URL (microsoft/vscode#1)'
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository) }}
     uses: ./.github/workflows/collect-linked-context.yml
     with:
       text: 'Original tracking issue: https://github.com/microsoft/vscode/issues/1'
@@ -212,7 +213,7 @@ jobs:
   # The repo is maintained by GitHub itself and this PR will never be removed.
   collect-stable-pr:
     name: '[6] Collect — stable PR URL (actions/checkout#1)'
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository) }}
     uses: ./.github/workflows/collect-linked-context.yml
     with:
       text: 'Uses https://github.com/actions/checkout/pull/1 as reference.'
@@ -248,7 +249,7 @@ jobs:
   # SHA: 1da177e4c3f41524e886b7f1b8a0c1fc7321cac — the most cited commit in FOSS history.
   collect-stable-commit:
     name: '[7] Collect — stable commit URL (linux initial commit)'
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository) }}
     uses: ./.github/workflows/collect-linked-context.yml
     with:
       text: 'Historic: https://github.com/torvalds/linux/commit/1da177e4c3f41524e886b7f1b8a0c1fc7321cac'

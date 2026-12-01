@@ -16,6 +16,7 @@ on:
           - pat
           - app
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'scripts/prepare-field-parser.mjs'
       - '.github/workflows/resolve-integration-test-token.yml'
