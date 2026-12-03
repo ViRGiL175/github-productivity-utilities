@@ -62,4 +62,35 @@ describe('ReconcileOpenPrSprints', () => {
     expect(projects.getIssueProjectItem).toHaveBeenCalledOnce();
     expect(projects.getIssueProjectItem).toHaveBeenCalledWith('PR_8', 'PROJECT', 'Sprint');
   });
+
+  it('reconciles Sprint from explicit backlog links when the GitHub index is unavailable', async () => {
+    const getIssue = vi.fn().mockResolvedValue({ nodeId: 'ISSUE', number: 42, isOpen: true });
+    const issues = { getIssue } as unknown as IssueReader & IssueManagedCommentGateway;
+    const pullRequests = {
+      listPullRequests: vi.fn(async function* () {
+        yield {
+          nodeId: 'PR', number: 7, updatedAt: '2026-09-23T00:00:00Z', authorLogin: 'author',
+          body: 'Closes owner/backlog#42\nFixes other/backlog#99', headRef: '41-unrelated',
+        };
+      }),
+      listClosingIssues: vi.fn().mockRejectedValue(new Error('Closing issues references are temporarily unavailable')),
+      getPullRequestBody: vi.fn(),
+    } as PullRequestListGateway & PullRequestClosingIssuesGateway & Pick<PullRequestMutationGateway, 'getPullRequestBody'>;
+    const projects = {
+      getProjectMetadata: vi.fn().mockResolvedValue({ projectId: 'PROJECT', iterationFieldId: 'SPRINT_FIELD' }),
+      getIssueProjectItem: vi.fn()
+        .mockResolvedValueOnce({ id: 'PR_ITEM', iterationId: null, iterationTitle: '' })
+        .mockResolvedValueOnce({ id: 'ISSUE_ITEM', iterationId: 'SPRINT', iterationTitle: 'Sprint 5' }),
+      setIteration: vi.fn(),
+    } as unknown as ProjectV2Gateway & Pick<ProjectIterationGateway, 'getIterationMetadata'>;
+    const backlogRepository = { owner: 'owner', repo: 'backlog' };
+
+    await reconcileOpenPrSprints({
+      projectOwner: 'owner', projectNumber: 4, backlogRepository,
+      iterationFieldName: 'Sprint', repositories: 'owner/client',
+    }, issues, pullRequests, projects, { info: vi.fn(), warning: vi.fn() });
+
+    expect(getIssue).toHaveBeenCalledExactlyOnceWith(backlogRepository, 42);
+    expect(projects.setIteration).toHaveBeenCalledExactlyOnceWith('PROJECT', 'PR_ITEM', 'SPRINT_FIELD', 'SPRINT');
+  });
 });
