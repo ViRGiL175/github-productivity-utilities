@@ -603,8 +603,16 @@ async function resolveClosingIssueNumbers(
   pullRequests: PullRequestClosingIssuesGateway & Pick<PullRequestMutationGateway, 'getPullRequestBody'>,
   logger: Logger,
 ): Promise<number[]> {
-  const references = await pullRequests.listClosingIssues(input.pullRequestRepository, input.pullRequestNumber);
-  const matching = matchingBacklogIssueNumbers(references, input.backlogRepository);
+  let matching: number[] = [];
+  let unavailable: Error | undefined;
+  try {
+    const references = await pullRequests.listClosingIssues(input.pullRequestRepository, input.pullRequestNumber);
+    matching = matchingBacklogIssueNumbers(references, input.backlogRepository);
+  } catch (error) {
+    if (input.action !== 'reconcile_sprint' || !(error instanceof Error)
+      || !error.message.includes('Closing issues references are temporarily unavailable')) throw error;
+    unavailable = error;
+  }
   const body = input.pullRequestBodyHint
     || await pullRequests.getPullRequestBody(input.pullRequestRepository, input.pullRequestNumber);
   const bodyIssueNumbers = collectClosingIssueReferences(body, input.pullRequestRepository)
@@ -612,6 +620,7 @@ async function resolveClosingIssueNumbers(
       reference.repository.owner.toLowerCase() === input.backlogRepository.owner.toLowerCase()
       && reference.repository.repo.toLowerCase() === input.backlogRepository.repo.toLowerCase())
     .map((reference) => reference.number);
+  if (unavailable && bodyIssueNumbers.length === 0) throw unavailable;
   const resolved = [...new Set([...matching, ...bodyIssueNumbers])];
   if (bodyIssueNumbers.length > 0 && matching.length < resolved.length) {
     logger.info(`Read closing issue reference(s) ${bodyIssueNumbers.join(', ')} from the PR body because GitHub's relationship index may be incomplete.`);
