@@ -78,7 +78,11 @@ SELECT item_id,
        field->'field'->>'id' AS field_id,
        field->'field'->>'name' AS field_name,
        field->'field'->>'dataType' AS field_type,
-       COALESCE(field->>'text', field->>'name', field->>'title', field->>'date', field->>'number') AS display_value,
+       COALESCE(
+           field->>'text', field->>'name', field->>'title', field->>'date', field->>'number',
+           field#>>'{issueFieldValue,text}', field#>>'{issueFieldValue,name}',
+           field#>>'{issueFieldValue,date}', field#>>'{issueFieldValue,number}'
+       ) AS display_value,
        field AS value
 FROM analytics.item_current
 CROSS JOIN LATERAL jsonb_array_elements(snapshot->'fields') AS field;
