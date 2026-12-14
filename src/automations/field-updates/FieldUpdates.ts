@@ -1,6 +1,6 @@
 import type { Octokit } from '@octokit/rest';
 import { FieldController } from '../../github/FieldController.ts';
-import type { FieldConfig } from '../../github/FieldController.ts';
+import type { FieldConfig, FieldTarget } from '../../github/FieldController.ts';
 import type { RepositoryCoordinates } from '../../github/IssueRepository.ts';
 
 export type FieldUpdates = (itemId: string, repository: RepositoryCoordinates, number: number) => Promise<void>;
@@ -19,20 +19,28 @@ export function parseCompactFieldUpdates(input: string): unknown {
   return undefined;
 }
 
+export async function parseFieldUpdates(input: string): Promise<FieldConfig> {
+  const config = parseCompactFieldUpdates(input) ??
+    (await import('yaml')).parse(input, { uniqueKeys: true, maxAliasCount: 0 });
+  validateConfig(config);
+  return config;
+}
+
+export async function applyFieldUpdates(github: Octokit, config: FieldConfig, target: FieldTarget): Promise<void> {
+  const report = await new FieldController(github).apply(config, target);
+  github.log.info(`Field updates: applied ${report.applied.join(', ') || 'none'}; skipped ${report.skipped.join(', ') || 'none'}`);
+}
+
 export async function createFieldUpdates(
   github: Octokit, input: string, projectOwner: string, projectNumber: number,
 ): Promise<FieldUpdates | undefined> {
   if (!input.trim()) return undefined;
-  const config = parseCompactFieldUpdates(input) ??
-    (await import('yaml')).parse(input, { uniqueKeys: true, maxAliasCount: 0 });
-  validateConfig(config);
-  const controller = new FieldController(github);
+  const config = await parseFieldUpdates(input);
   return async (itemId, repository, issueNumber) => {
     try {
-      const report = await controller.apply(config, {
+      await applyFieldUpdates(github, config, {
         repository, issueNumber, project: { owner: projectOwner, number: projectNumber, itemId },
       });
-      github.log.info(`Field updates: applied ${report.applied.join(', ') || 'none'}; skipped ${report.skipped.join(', ') || 'none'}`);
     } catch (cause) {
       throw new Error(`Field updates failed; project item ${itemId} remains added: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
     }

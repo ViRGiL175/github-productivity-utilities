@@ -18,6 +18,11 @@ on:
         required: false
         default: Sprint
         type: string
+      field_updates:
+        description: Optional YAML or JSON with native fields under issue and optional force (default false). Applies to all opened issues, including those without a parent.
+        type: string
+        required: false
+        default: ''
       issue_number:
         description: Issue number override; falls back to github.event.issue.number when omitted
         required: false
@@ -119,6 +124,7 @@ jobs:
           skip-token-revoke: true
 
       - name: Checkout automation implementation
+        id: checkout
         uses: actions/checkout@v7
         with:
           repository: ${{ job.workflow_repository }}
@@ -133,3 +139,24 @@ jobs:
           script: |
             const { run } = await import(`${process.env.GITHUB_WORKSPACE}/.github-productivity-utilities-runtime/src/scripts/sync-sub-issue-sprint.ts`)
             await run(github)
+
+      - name: Prepare field updates parser
+        id: field-parser
+        if: >-
+          ${{ !cancelled() && steps.checkout.outcome == 'success' && env.ACTION == 'opened'
+              && !inputs.dry_run && inputs.field_updates != '' && !github.event.pull_request }}
+        working-directory: .github-productivity-utilities-runtime
+        env:
+          FIELD_UPDATES: ${{ inputs.field_updates }}
+        run: node scripts/prepare-field-parser.mjs
+
+      - name: Apply native fields to the opened issue
+        if: ${{ !cancelled() && steps.field-parser.outcome == 'success' }}
+        uses: actions/github-script@v9
+        env:
+          FIELD_UPDATES: ${{ inputs.field_updates }}
+        with:
+          github-token: ${{ env.DIRECT_TOKEN || (env.AUTH_MODE == 'pat' && env.PAT_TOKEN) || steps.app-token.outputs.token }}
+          script: |
+            const { updateIssueFields } = await import(`${process.env.GITHUB_WORKSPACE}/.github-productivity-utilities-runtime/src/scripts/sync-sub-issue-sprint.ts`)
+            await updateIssueFields(github)
