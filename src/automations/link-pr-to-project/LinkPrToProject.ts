@@ -1,5 +1,6 @@
 import type { IssueClosingReferenceGateway, IssueClosingPullRequestsGateway, IssueManagedCommentGateway, IssueReader, RepositoryCoordinates } from '../../github/IssueRepository.ts';
 import type { ProjectIterationGateway, ProjectMetadata, ProjectStatusGateway, ProjectV2Gateway } from '../../github/ProjectV2Repository.ts';
+import { canonicalStatusName, resolveStatusOption } from '../../github/ProjectV2Repository.ts';
 import type { PullRequestClosingIssuesGateway, PullRequestMutationGateway } from '../../github/PullRequestRepository.ts';
 import type { Logger } from '../../runtime/Logger.ts';
 import { collectClosingIssueReferences } from '../../github/ClosingReferenceParser.ts';
@@ -57,7 +58,7 @@ now: () => Date = () => new Date(),
     projects.getStatusMetadata(input.projectOwner, input.projectNumber, input.statusFieldName),
   ]);
   if (iterationMetadata.projectId !== statusMetadata.projectId) throw new Error('Resolved project metadata is inconsistent.');
-  const doneOptionId = statusMetadata.optionIdsByName.get(input.statusDoneValue);
+  const doneOptionId = resolveStatusOption(input.statusDoneValue, statusMetadata.optionIdsByName)?.id;
   if (!doneOptionId) {
     throw new Error(`Status option "${input.statusDoneValue}" was not found in field ${input.statusFieldName} of project ${input.projectOwner}#${input.projectNumber}.`);
   }
@@ -375,7 +376,7 @@ function optionalStatusOption(
     logger: Logger,
   ): string | null {
     if (!name) return null;
-    const option = options.get(name) ?? null;
+    const option = resolveStatusOption(name, options)?.id ?? null;
     if (!option) logger.warning(`Status option "${name}" was not found in field ${input.statusFieldName}; status update will be skipped.`);
     return option;
 }
@@ -533,7 +534,7 @@ async function syncLinkedIssueReviewStatus(
     let allInReview = true;
     for (const pullRequest of linked) {
       const item = await projects.getContentProjectItem(pullRequest.nodeId, projectId, input.statusFieldName);
-      if (item?.statusName !== input.statusInReviewValue) {
+      if (item?.statusOptionId !== inReviewOptionId) {
         logger.info(`Linked PR ${pullRequest.repositoryNameWithOwner}#${pullRequest.number} is not in review; issue #${issueNumber} stays unchanged.`);
         allInReview = false;
         break;
@@ -541,7 +542,7 @@ async function syncLinkedIssueReviewStatus(
     }
     if (!allInReview) continue;
     const issueItem = await projects.getContentProjectItem(issue.nodeId, projectId, input.statusFieldName);
-    if (!issueItem || issueItem.statusName === input.statusInReviewValue) continue;
+    if (!issueItem || issueItem.statusOptionId === inReviewOptionId) continue;
     await projects.setSingleSelect(projectId, issueItem.id, statusFieldId, inReviewOptionId);
     logger.info(`All ${linked.length} open linked PR(s) are in review; set issue #${issueNumber} status to ${input.statusInReviewValue}.`);
   }
@@ -651,14 +652,11 @@ function selectPrimaryIssueNumber(
 }
 
 function canPromoteToInProgress(statusName: string | null): boolean {
-  return statusName === null || statusName.toLowerCase().replace(/[\s_-]+/g, '') === 'todo';
+  return statusName === null || canonicalStatusName(statusName) === 'todo';
 }
 
 function findTodoStatusOption(options: ReadonlyMap<string, string>): { id: string; name: string } | null {
-  for (const [name, id] of options) {
-    if (name.toLowerCase().replace(/[\s_-]+/g, '') === 'todo') return { id, name };
-  }
-  return null;
+  return resolveStatusOption('Todo', options);
 }
 
 export function extractIssueNumber(branchName: string): number | null {

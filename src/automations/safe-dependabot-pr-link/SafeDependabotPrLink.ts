@@ -1,5 +1,6 @@
 import type { RepositoryCoordinates } from '../../github/IssueRepository.ts';
 import type { ProjectStatusGateway, ProjectStatusMetadata } from '../../github/ProjectV2Repository.ts';
+import { resolveStatusOption } from '../../github/ProjectV2Repository.ts';
 import type { PullRequestListGateway, PullRequestRecord } from '../../github/PullRequestRepository.ts';
 import type { Logger } from '../../runtime/Logger.ts';
 import type { FieldUpdates } from '../field-updates/FieldUpdates.ts';
@@ -50,9 +51,9 @@ now: () => Date = () => new Date(),
     input.projectNumber,
     input.statusFieldName,
   );
-  const startOptionId = project.optionIdsByName.get(input.statusStartValue);
-  const finalOptionId = project.optionIdsByName.get(input.statusFinalValue);
-  if (!startOptionId || !finalOptionId) {
+  const startOption = resolveStatusOption(input.statusStartValue, project.optionIdsByName);
+  const finalOption = resolveStatusOption(input.statusFinalValue, project.optionIdsByName);
+  if (!startOption || !finalOption) {
     throw new Error(`Required status options were not found in field ${input.statusFieldName}.`);
   }
 
@@ -64,13 +65,13 @@ now: () => Date = () => new Date(),
     const openPullRequests = await listDependabotPullRequests(repository, 'open', null, input, pullRequests);
     counters.openSeen += openPullRequests.length;
     for (const pullRequest of openPullRequests) {
-      await reconcile(repository, pullRequest, input.statusStartValue, startOptionId, project, input, counters, projects, logger, true);
+      await reconcile(repository, pullRequest, startOption.name, startOption.id, project, input, counters, projects, logger, true);
     }
 
     const closedPullRequests = await listDependabotPullRequests(repository, 'closed', cutoff, input, pullRequests);
     counters.closedSeen += closedPullRequests.length;
     for (const pullRequest of closedPullRequests) {
-      await reconcile(repository, pullRequest, input.statusFinalValue, finalOptionId, project, input, counters, projects, logger, false);
+      await reconcile(repository, pullRequest, finalOption.name, finalOption.id, project, input, counters, projects, logger, false);
     }
   }
 
