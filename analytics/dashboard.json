@@ -202,7 +202,7 @@
     {
       "id": 8,
       "title": "Status Issues · PR и черновики исключены",
-      "description": "Авторитетное поле — Status доски, а не OPEN/CLOSED issue. Сегменты показывают нативный Issue Type. Учитываются присутствующие неархивные карточки.",
+      "description": "Status проекта. Старые названия объединены с новыми. Сегменты показывают Issue Type. Архив исключён.",
       "type": "barchart",
       "datasource": {
         "type": "grafana-postgresql-datasource",
@@ -224,7 +224,7 @@
           "format": "table",
           "rawQuery": true,
           "editorMode": "code",
-          "rawSql": "SELECT COALESCE(f.display_value,'Без Status') AS \"Status\",\n count(*) FILTER (WHERE i.issue_type='Feature')::int AS \"Feature\",\n count(*) FILTER (WHERE i.issue_type='Debt')::int AS \"Debt\",\n count(*) FILTER (WHERE i.issue_type IS NULL)::int AS \"Без Issue Type\",\n count(*) FILTER (WHERE i.issue_type IS NOT NULL AND i.issue_type NOT IN ('Feature','Debt'))::int AS \"Другой Issue Type\"\n FROM analytics.items i LEFT JOIN analytics.item_fields f ON f.item_id=i.item_id AND f.field_name='Status'\n WHERE i.present AND NOT i.archived AND i.item_type='ISSUE'\n GROUP BY 1 ORDER BY CASE COALESCE(f.display_value,'Без Status') WHEN 'Todo' THEN 1 WHEN 'In Progress' THEN 2 WHEN 'Need review' THEN 3 WHEN 'Done' THEN 4 ELSE 5 END"
+          "rawSql": "WITH totals AS (\n SELECT COALESCE(s.status_name,'Без Status') AS \"Status\",\n count(*) FILTER (WHERE i.issue_type='Feature')::int AS \"Feature\",\n count(*) FILTER (WHERE i.issue_type='Debt')::int AS \"Debt\",\n count(*) FILTER (WHERE i.issue_type IS NULL)::int AS \"Без Issue Type\",\n count(*) FILTER (WHERE i.issue_type IS NOT NULL AND i.issue_type NOT IN ('Feature','Debt'))::int AS \"Другой Issue Type\"\n FROM analytics.items i LEFT JOIN analytics.item_statuses s ON s.item_id=i.item_id\n WHERE i.present AND NOT i.archived AND i.item_type='ISSUE'\n GROUP BY 1\n)\nSELECT * FROM totals\nORDER BY CASE \"Status\" WHEN 'Todo' THEN 1 WHEN 'In progress' THEN 2 WHEN 'In review' THEN 3 WHEN 'Done' THEN 4 ELSE 5 END"
         }
       ],
       "fieldConfig": {
@@ -334,7 +334,7 @@
           "format": "table",
           "rawQuery": true,
           "editorMode": "code",
-          "rawSql": "WITH active_iteration AS (\n SELECT it->>'id' AS id, it->>'title' AS title, (it->>'startDate')::date AS start_date, (it->>'duration')::int AS duration\n FROM analytics.project_current p\n CROSS JOIN LATERAL jsonb_array_elements(p.snapshot->'fields') f\n CROSS JOIN LATERAL jsonb_array_elements(COALESCE(f->'configuration'->'iterations','[]'::jsonb) || COALESCE(f->'configuration'->'completedIterations','[]'::jsonb)) it\n WHERE f->>'name'='Sprint' AND (it->>'startDate')::date <= (now() AT TIME ZONE 'UTC')::date\n AND (now() AT TIME ZONE 'UTC')::date < (it->>'startDate')::date + (it->>'duration')::int\n), rows AS (\n SELECT CASE i.item_type WHEN 'PULL_REQUEST' THEN 'PR' WHEN 'DRAFT_ISSUE' THEN 'Черновик' ELSE COALESCE(i.issue_type,'Issue без типа') END AS \"Тип\",\n i.title AS \"Карточка\", COALESCE(f.display_value,'Без Status') AS \"Status\", i.url AS \"URL\"\n FROM analytics.items i JOIN analytics.item_iterations it ON it.item_id=i.item_id AND it.field_name='Sprint'\n JOIN active_iteration a ON a.id=it.iteration_id\n LEFT JOIN analytics.item_fields f ON f.item_id=i.item_id AND f.field_name='Status'\n WHERE i.present AND NOT i.archived\n)\nSELECT * FROM rows\nUNION ALL SELECT '—',CASE WHEN EXISTS(SELECT 1 FROM active_iteration) THEN 'В активном Sprint нет карточек' ELSE 'Нет активного Sprint по датам Iteration' END,'—',NULL WHERE NOT EXISTS(SELECT 1 FROM rows)\nORDER BY \"Тип\",\"Status\",\"Карточка\""
+          "rawSql": "WITH active_iteration AS (\n SELECT it->>'id' AS id, it->>'title' AS title, (it->>'startDate')::date AS start_date, (it->>'duration')::int AS duration\n FROM analytics.project_current p\n CROSS JOIN LATERAL jsonb_array_elements(p.snapshot->'fields') f\n CROSS JOIN LATERAL jsonb_array_elements(COALESCE(f->'configuration'->'iterations','[]'::jsonb) || COALESCE(f->'configuration'->'completedIterations','[]'::jsonb)) it\n WHERE f->>'name'='Sprint' AND (it->>'startDate')::date <= (now() AT TIME ZONE 'UTC')::date\n AND (now() AT TIME ZONE 'UTC')::date < (it->>'startDate')::date + (it->>'duration')::int\n), rows AS (\n SELECT CASE i.item_type WHEN 'PULL_REQUEST' THEN 'PR' WHEN 'DRAFT_ISSUE' THEN 'Черновик' ELSE COALESCE(i.issue_type,'Issue без типа') END AS \"Тип\",\n i.title AS \"Карточка\", COALESCE(s.status_name,'Без Status') AS \"Status\", i.url AS \"URL\"\n FROM analytics.items i JOIN analytics.item_iterations it ON it.item_id=i.item_id AND it.field_name='Sprint'\n JOIN active_iteration a ON a.id=it.iteration_id\n LEFT JOIN analytics.item_statuses s ON s.item_id=i.item_id\n WHERE i.present AND NOT i.archived\n)\nSELECT * FROM rows\nUNION ALL SELECT '—',CASE WHEN EXISTS(SELECT 1 FROM active_iteration) THEN 'В активном Sprint нет карточек' ELSE 'Нет активного Sprint по датам Iteration' END,'—',NULL WHERE NOT EXISTS(SELECT 1 FROM rows)\nORDER BY \"Тип\",\"Status\",\"Карточка\""
         }
       ],
       "fieldConfig": {
