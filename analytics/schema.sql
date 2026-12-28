@@ -87,6 +87,19 @@ SELECT item_id,
 FROM analytics.item_current
 CROSS JOIN LATERAL jsonb_array_elements(snapshot->'fields') AS field;
 
+CREATE OR REPLACE VIEW analytics.item_statuses AS
+SELECT i.item_id,
+       CASE lower(regexp_replace(f.display_value, '[[:space:]_-]+', '', 'g'))
+         WHEN 'todo' THEN 'Todo'
+         WHEN 'inprogress' THEN 'In progress'
+         WHEN 'needreview' THEN 'In review'
+         WHEN 'inreview' THEN 'In review'
+         WHEN 'done' THEN 'Done'
+         ELSE f.display_value
+       END AS status_name
+FROM analytics.items i
+LEFT JOIN analytics.item_fields f ON f.item_id=i.item_id AND f.field_name='Status';
+
 CREATE OR REPLACE VIEW analytics.item_iterations AS
 SELECT item_id, field_id, field_name,
        value->>'iterationId' AS iteration_id,

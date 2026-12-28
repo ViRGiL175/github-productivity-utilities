@@ -334,6 +334,21 @@ export interface ProjectStatusItem {
   statusOptionId: string | null;
 }
 
+export function canonicalStatusName(name: string): string {
+  const key = name.toLowerCase().replace(/[\s_-]+|[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F\u200D]/gu, '');
+  if (key === 'needreview') return 'inreview';
+  return key;
+}
+
+export function resolveStatusOption(name: string, options: ReadonlyMap<string, string>): { name: string; id: string } | null {
+  const exact = options.get(name);
+  if (exact) return { name, id: exact };
+  const key = canonicalStatusName(name);
+  if (!['todo', 'inprogress', 'inreview', 'done'].includes(key)) return null;
+  const matches = [...options].filter(([candidate]) => canonicalStatusName(candidate) === key);
+  return matches.length === 1 ? { name: matches[0]![0], id: matches[0]![1] } : null;
+}
+
 export interface ProjectStatusGateway {
   getStatusMetadata(owner: string, number: number, fieldName: string): Promise<ProjectStatusMetadata>;
   getContentProjectItem(nodeId: string, projectId: string, fieldName: string): Promise<ProjectStatusItem | null>;
