@@ -56,8 +56,13 @@ function state(issue: Issue): string {
 function compact(item: ProjectSnapshot['items'][number]): Json {
   const content = item.content as Record<string, Json>;
   // Keep the snapshot shape consumed by analytics, without titles, bodies or people.
-  const fields = (item.fields as Array<Record<string, Json>>).filter(value =>
-    ['ProjectV2ItemFieldNumberValue', 'ProjectV2ItemFieldSingleSelectValue', 'ProjectV2ItemFieldIterationValue'].includes(String(value.__typename)));
+  const fields = (item.fields as Array<Record<string, Json>>).filter(value => {
+    if (value.__typename === 'ProjectV2ItemIssueFieldValue') {
+      const native = value.issueFieldValue as Record<string, Json> | null;
+      return native?.__typename === 'IssueFieldNumberValue' || native?.__typename === 'IssueFieldSingleSelectValue';
+    }
+    return ['ProjectV2ItemFieldNumberValue', 'ProjectV2ItemFieldSingleSelectValue', 'ProjectV2ItemFieldIterationValue'].includes(String(value.__typename));
+  });
   return {
     id: item.id, type: item.type!, isArchived: item.isArchived!, createdAt: item.createdAt!, updatedAt: item.updatedAt!,
     content: Object.fromEntries(['id', '__typename', 'state', 'stateReason', 'createdAt', 'updatedAt', 'closedAt', 'parent']

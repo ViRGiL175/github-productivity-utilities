@@ -17,8 +17,9 @@ if (dashboard.templating?.list?.some(v => v.name === 'focusSnapshot')) {
 const fragment = (await readFile(new URL('../analytics/weekly-focus-publication.sql', import.meta.url), 'utf8')).trim();
 // Read fields from the already selected item, avoiding repeated joins across the full snapshot.
 const fields = `LATERAL (SELECT i.item_id,f->'field'->>'id' AS field_id,f->'field'->>'name' AS field_name,
- COALESCE(f->>'text',f->>'name',f->>'title',f->>'date',f->>'number') AS display_value,f AS value
- FROM jsonb_array_elements(i.snapshot->'fields')f)`;
+ COALESCE(v->>'text',v->>'name',v->>'title',v->>'date',v->>'number') AS display_value,v AS value
+ FROM jsonb_array_elements(i.snapshot->'fields')f
+ CROSS JOIN LATERAL (VALUES (COALESCE(f->'issueFieldValue', f))) AS scalar(v))`;
 const iterations = `LATERAL (SELECT i.item_id,f->'field'->>'name' AS field_name,
  (f->>'startDate')::date AS start_date,(f->>'duration')::integer AS duration_days
  FROM jsonb_array_elements(i.snapshot->'fields')f WHERE f->'field'->>'dataType'='ITERATION')`;
@@ -34,6 +35,7 @@ for (const target of panel.targets) {
     throw new Error('A different patch is already present; inspect the query before patching.');
   }
   if (target.refId === 'A') {
+    sql = sql.replaceAll('SELECT f AS pt FROM', "SELECT COALESCE(f->'issueFieldValue', f) AS pt FROM");
     const start = sql.indexOf('), ev_window AS MATERIALIZED (');
     const end = sql.indexOf(', obs_focus(cutoff,issue_id) AS (', start);
     if (start < 0 || end < 0) throw new Error('Unexpected event overlay; inspect query A before patching.');
